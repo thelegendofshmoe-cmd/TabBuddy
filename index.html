@@ -1,0 +1,284 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Tab Buddy</title>
+<meta name="claude:search" content="A guitar tab player for practicing songs. Pick a song or load a Guitar Pro, MusicXML or text tab file, and the tab scrolls with a play cursor, plays the sound, slows down and loops sections. Listen mode hears you through the microphone and waits for the right note before moving on, like a falling-notes trainer, and there is a built-in guitar tuner. Dark rosewood look with a white tab sheet.">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#1b1211">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@75..125,400..800&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;
+  --bg:light-dark(#efe5da,#1b1211);
+  --bar:light-dark(#e3d4c5,#2a1b18);
+  --ink:light-dark(#241512,#f4e9de);
+  --soft:light-dark(#6c5248,#c5ab9c);
+  --line:light-dark(#cdb8a6,#4a312b);
+  --hot:#ff5a36;
+  --hot-ink:#fff;
+  --cool:light-dark(#0f8c80,#45d0bf);
+  --paper:#fffdf9;
+  --paper-ink:#1d1715;
+  --good:light-dark(#11804a,#4fdc8f);
+  --bad:light-dark(#c62a14,#ff7a5c);
+}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Archivo,system-ui,sans-serif;overflow:hidden;display:flex;flex-direction:column}
+button,input,select,textarea{font:inherit;color:inherit}
+button{cursor:pointer;border:0;background:none;touch-action:manipulation}
+:focus-visible{outline:3px solid var(--cool);outline-offset:2px}
+
+header{display:flex;align-items:center;gap:8px;padding:8px 12px;background:var(--bar);border-bottom:1px solid var(--line)}
+.brand{font-weight:800;font-stretch:115%;font-size:15px;letter-spacing:.2px;white-space:nowrap}
+.brand b{color:var(--hot)}
+#songTitle{flex:1;font-weight:700;font-size:15px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:var(--soft)}
+.tb{min-height:44px;min-width:44px;padding:0 12px;border-radius:10px;font-weight:700;font-size:15px;background:light-dark(#d5c2b0,#3a2621)}
+.tb[aria-pressed=true]{background:var(--hot);color:var(--hot-ink)}
+
+main{flex:1;position:relative;display:flex;flex-direction:column;min-height:0}
+#viewport{flex:1;overflow:auto;-webkit-overflow-scrolling:touch;background:var(--paper);color:var(--paper-ink);position:relative}
+#at{min-height:100%}
+#waitPad{height:0}
+#marks{position:absolute;left:0;top:0;width:0;height:0}
+.mark{position:absolute;border:3px solid var(--hot);border-radius:50%;pointer-events:none;z-index:900;box-shadow:0 0 0 5px rgba(255,90,54,.22);transition:left .12s,top .12s}
+.waiting #waitPad{height:var(--padh,180px)}
+#status[hidden]{display:none}
+#status{position:absolute;inset:0;display:grid;place-items:center;text-align:center;padding:24px;background:var(--paper);color:var(--paper-ink);z-index:1100}
+#status h1{font-size:40px;line-height:1.05;font-weight:800;font-stretch:120%;margin:0 0 8px}
+#status p{margin:4px 0;color:#5b4a43;max-width:34ch}
+#status .meter{width:min(280px,70vw);height:8px;border-radius:4px;background:#eadfd4;margin:16px auto 0;overflow:hidden}
+#status .meter i{display:block;height:100%;width:0;background:var(--hot);transition:width .2s}
+
+.at-cursor-bar{background:rgba(255,90,54,.10)}
+.at-cursor-beat{background:#ff5a36;width:4px!important;border-radius:2px}
+.at-highlight *{fill:#e0401f;stroke:#e0401f}
+.at-selection div{background:rgba(15,140,128,.20)}
+
+#wait{display:none;position:absolute;left:8px;right:8px;top:8px;z-index:1100;background:var(--bar);color:var(--ink);border:1px solid var(--line);border-radius:16px;padding:12px 14px;box-shadow:0 10px 30px rgba(0,0,0,.25)}
+#wait.on{display:block}
+#wait .row{display:flex;align-items:center;gap:12px}
+#wait .ask{flex:1}
+#wait .lbl{font-size:13px;color:var(--soft)}
+#waitNote{font-size:24px;font-weight:800;font-stretch:110%;line-height:1.15}
+#waitWhere{font-size:15px}
+#heard{min-width:76px;text-align:center;border-radius:12px;padding:6px 8px;background:light-dark(#d5c2b0,#3a2621)}
+#heard b{display:block;font-size:26px;line-height:1.1}
+#heard span{font-size:12px;color:var(--soft)}
+#heard.ok{background:var(--good);color:#fff}#heard.ok span{color:#fff}
+#heard.no{background:var(--bad);color:#fff}#heard.no span{color:#fff}
+#wait .row2{margin-top:8px;display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:14px;color:var(--soft)}
+#wait .row2 .sp{flex:1}
+.mini{min-height:44px;padding:0 12px;border-radius:10px;background:light-dark(#d5c2b0,#3a2621);font-weight:700;font-size:14px;color:var(--ink)}
+#wait.flash{animation:flash .35s}
+@keyframes flash{0%{box-shadow:0 0 0 6px var(--good)}100%{box-shadow:0 10px 30px rgba(0,0,0,.25)}}
+
+#dock{background:var(--bar);border-top:1px solid var(--line);padding:8px 10px calc(8px + env(safe-area-inset-bottom));display:grid;gap:8px}
+.r1{display:flex;align-items:center;gap:8px}
+#play{width:64px;height:64px;border-radius:50%;background:var(--hot);color:var(--hot-ink);display:grid;place-items:center;flex:none}
+#play svg{width:30px;height:30px;fill:currentColor}
+.db{flex:1;min-height:52px;border-radius:12px;background:light-dark(#d5c2b0,#3a2621);font-weight:700;font-size:14px;line-height:1.15;padding:4px 6px}
+.db small{display:block;font-weight:500;font-size:12px;color:var(--soft)}
+.db[aria-pressed=true]{background:var(--cool);color:#fff}.db[aria-pressed=true] small{color:#eafffb}
+.r2{display:flex;align-items:center;gap:8px}
+.r2 label{font-size:14px;font-weight:700;white-space:nowrap}
+.r2 input[type=range]{flex:1;accent-color:var(--hot);height:32px}
+.step{width:44px;height:44px;border-radius:10px;background:light-dark(#d5c2b0,#3a2621);font-size:22px;font-weight:800;flex:none}
+#speedVal{width:7.2em;text-align:center;font-size:14px;font-variant-numeric:tabular-nums;line-height:1.15}
+#speedVal small{display:block;color:var(--soft);font-size:12px}
+.chip{min-height:44px;padding:0 10px;border-radius:22px;border:2px solid var(--line);font-size:13px;font-weight:700;white-space:nowrap}
+.chip[aria-pressed=true]{border-color:var(--hot);background:color-mix(in srgb,var(--hot) 18%,transparent)}
+
+.sheet{position:fixed;inset:0;z-index:2000;display:none;background:rgba(0,0,0,.45)}
+.sheet.open{display:flex;align-items:flex-end;justify-content:center}
+.panel{width:min(720px,100%);max-height:88vh;overflow:auto;background:var(--bg);border-radius:20px 20px 0 0;padding:16px 16px calc(20px + env(safe-area-inset-bottom))}
+.panel h2{font-size:28px;line-height:1.05;font-weight:800;font-stretch:115%;margin:0}
+.ph{display:flex;align-items:center;gap:8px;margin-bottom:12px}
+.ph h2{flex:1}
+.panel h3{font-size:16px;margin:18px 0 8px;font-weight:800}
+.panel p{margin:6px 0}
+.muted{color:var(--soft);font-size:14px}
+.list{display:grid;gap:8px}
+.item{display:flex;align-items:center;gap:8px;text-align:left;width:100%;padding:12px;border-radius:12px;background:var(--bar);border:1px solid var(--line)}
+.item .t{flex:1}
+.item .t b{display:block;font-size:16px}
+.item .t span{display:block;font-size:13px;color:var(--soft);line-height:1.35}
+.item.cur{border-color:var(--hot);border-width:2px}
+.x{min-width:44px;min-height:44px;border-radius:10px;font-size:13px;font-weight:700;color:var(--bad)}
+.btnrow{display:flex;gap:8px;flex-wrap:wrap}
+.big{min-height:48px;padding:0 16px;border-radius:12px;font-weight:800;background:var(--hot);color:var(--hot-ink)}
+.big.alt{background:var(--bar);color:var(--ink);border:1px solid var(--line)}
+textarea{width:100%;min-height:180px;border-radius:12px;border:1px solid var(--line);background:var(--paper);color:var(--paper-ink);padding:10px;font:14px/1.3 ui-monospace,Menlo,Consolas,monospace;white-space:pre;overflow:auto}
+.field{display:flex;gap:8px;flex-wrap:wrap;margin:8px 0}
+.field label{display:grid;gap:2px;font-size:13px;font-weight:700;flex:1}
+.field input,.field select{min-height:44px;font-size:16px;border-radius:10px;border:1px solid var(--line);background:var(--paper);color:var(--paper-ink);padding:0 10px}
+.toggle{display:flex;align-items:center;gap:10px;min-height:48px;font-weight:700}
+.toggle input{width:24px;height:24px;accent-color:var(--hot)}
+.stats{display:flex;gap:8px;margin:10px 0 4px}
+.stats div{flex:1;background:var(--bar);border-radius:12px;padding:10px;border:1px solid var(--line)}
+.stats b{display:block;font-size:30px;line-height:1;font-weight:800;font-stretch:110%}
+.stats span{font-size:13px;color:var(--soft)}
+#msg{color:var(--bad);font-weight:700;min-height:1.5em}
+a{color:var(--cool)}
+
+/* Tuner */
+#tunerNote{font-size:96px;line-height:1;font-weight:800;font-stretch:120%;text-align:center;margin:8px 0 0}
+#tunerNote sup{font-size:40px}
+#tunerHz{text-align:center;color:var(--soft);font-size:14px;font-variant-numeric:tabular-nums}
+.gauge{position:relative;height:56px;margin:14px 4px 6px;border-radius:12px;background:linear-gradient(90deg,var(--bad) 0 30%,light-dark(#d5c2b0,#3a2621) 30% 45%,var(--good) 45% 55%,light-dark(#d5c2b0,#3a2621) 55% 70%,var(--bad) 70%)}
+.gauge i{position:absolute;top:-6px;bottom:-6px;width:6px;margin-left:-3px;border-radius:3px;background:var(--ink);left:50%;transition:left .08s linear}
+.gscale{display:flex;justify-content:space-between;font-size:12px;color:var(--soft);padding:0 2px}
+#tunerSay{text-align:center;font-size:20px;font-weight:800;min-height:1.5em;margin-top:8px}
+.strings{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:6px;margin-top:12px}
+.strings button{min-height:56px;border-radius:12px;background:var(--bar);border:2px solid var(--line);font-weight:800;font-size:18px;line-height:1.1}
+.strings button small{display:block;font-size:11px;font-weight:600;color:var(--soft)}
+.strings button.near{border-color:var(--cool)}
+.strings button.done{background:var(--good);color:#fff;border-color:var(--good)}
+.strings button.done small{color:#fff}
+@media (max-width:520px){.brand{display:none}#songTitle{color:var(--ink)}}
+@media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+@media (min-width:900px){.panel{border-radius:20px;margin-bottom:24px}}
+</style>
+</head>
+<body>
+<header>
+  <div class="brand">Tab <b>Buddy</b></div>
+  <div id="songTitle">Loading…</div>
+  <button class="tb" id="btnSongs" type="button">Songs</button>
+  <button class="tb" id="btnTuner" type="button">Tuner</button>
+  <button class="tb" id="btnMore" type="button" aria-label="Settings">⋯</button>
+</header>
+
+<main>
+  <div id="viewport"><div id="waitPad"></div><div id="at"></div><div id="marks"></div></div>
+  <div id="status">
+    <div>
+      <h1>Tab Buddy</h1>
+      <p id="statusText">Getting the tab engine ready…</p>
+      <div class="meter"><i id="statusBar"></i></div>
+    </div>
+  </div>
+  <div id="wait" role="status" aria-live="polite">
+    <div class="row">
+      <div class="ask">
+        <div class="lbl" id="waitLbl">Play this</div>
+        <div id="waitNote">–</div>
+        <div id="waitWhere"></div>
+      </div>
+      <div id="heard"><b id="heardNote">–</b><span id="heardSay">listening</span></div>
+    </div>
+    <div class="row2">
+      <span id="waitCount">0 of 0</span>
+      <span id="waitStreak"></span>
+      <span class="sp"></span>
+      <button class="mini" id="waitHear" type="button">Hear it</button>
+      <button class="mini" id="waitBack" type="button">Back</button>
+      <button class="mini" id="waitSkip" type="button">Skip</button>
+    </div>
+  </div>
+</main>
+
+<div id="dock">
+  <div class="r1">
+    <button id="play" type="button" aria-label="Play"><svg viewBox="0 0 24 24" id="playIcon"><path d="M7 4.5v15l13-7.5z"/></svg></button>
+    <button class="db" id="btnRestart" type="button">Restart<small>to the start</small></button>
+    <button class="db" id="btnLoop" type="button" aria-pressed="false">Loop<small id="loopSmall">a section</small></button>
+    <button class="db" id="btnWait" type="button" aria-pressed="false">Listen<small id="waitSmall">waits for you</small></button>
+  </div>
+  <div class="r2">
+    <button class="step" id="slower" type="button" aria-label="Slower">−</button>
+    <input type="range" id="speed" min="25" max="150" step="5" value="100" aria-label="Speed">
+    <button class="step" id="faster" type="button" aria-label="Faster">+</button>
+    <div id="speedVal">100%<small>speed</small></div>
+  </div>
+  <div class="r2">
+    <button class="chip" id="chipCount" type="button" aria-pressed="false">Count-in</button>
+    <button class="chip" id="chipClick" type="button" aria-pressed="false">Click</button>
+    <button class="chip" id="chipNotes" type="button" aria-pressed="false">Show notes</button>
+    <button class="chip" id="chipBacking" type="button" aria-pressed="true" hidden>Band</button>
+  </div>
+</div>
+
+<!-- Song library -->
+<div class="sheet" id="sheetSongs" role="dialog" aria-modal="true" aria-labelledby="songsH">
+  <div class="panel">
+    <div class="ph"><h2 id="songsH">Songs</h2><button class="tb" data-close type="button">Close</button></div>
+    <div class="stats"><div><b id="statToday">0</b><span>minutes today</span></div><div><b id="statWeek">0</b><span>minutes this week</span></div><div><b id="statStreak">0</b><span>days in a row</span></div></div>
+    <h3>Add a song</h3>
+    <div class="btnrow">
+      <button class="big" id="btnOpenFile" type="button">Open a tab file</button>
+      <button class="big alt" id="btnPaste" type="button">Paste a text tab</button>
+    </div>
+    <input type="file" id="file" accept=".gp,.gp3,.gp4,.gp5,.gpx,.gp7,.xml,.musicxml,.mxl,.txt,.tab,.tex,.cap" hidden>
+    <p class="muted">Opens Guitar Pro (.gp, .gp3, .gp4, .gp5, .gpx), MusicXML and text tabs. Songs you open stay in this list on this device.</p>
+    <div id="msg"></div>
+    <div id="mineWrap" hidden><h3>Your songs</h3><div class="list" id="mine"></div></div>
+    <div id="starter"></div>
+    <h3>Where to get tabs</h3>
+    <p class="muted">Tab Buddy plays files you have the right to use. Good places to get them:</p>
+    <ul class="muted">
+      <li><a href="https://www.ultimate-guitar.com/" target="_blank" rel="noopener">Ultimate Guitar</a> licenses most of its tabs from music publishers. Download a song's Guitar Pro tab where the site offers one, or copy a text tab into Paste a text tab.</li>
+      <li>Tabs you write yourself in <a href="https://github.com/helge17/tuxguitar" target="_blank" rel="noopener">TuxGuitar</a> (free) or MuseScore can be saved as .gp5 or MusicXML and opened here.</li>
+      <li>Text tabs don't hold rhythm, so Tab Buddy guesses it from the spacing. Listen once and set the tempo to taste.</li>
+    </ul>
+  </div>
+</div>
+
+<!-- Paste a text tab -->
+<div class="sheet" id="sheetPaste" role="dialog" aria-modal="true" aria-labelledby="pasteH">
+  <div class="panel">
+    <div class="ph"><h2 id="pasteH">Paste a text tab</h2><button class="tb" data-close type="button">Close</button></div>
+    <p class="muted">Each string on its own line, like <code>e|--0--3--|</code>. Bar lines help Tab Buddy guess the rhythm.</p>
+    <div class="field">
+      <label>Song name<input id="pasteTitle" type="text" placeholder="My riff" autocomplete="off"></label>
+      <label style="flex:.5">Tempo (bpm)<input id="pasteTempo" type="number" min="30" max="300" value="90" inputmode="numeric"></label>
+    </div>
+    <textarea id="pasteText" spellcheck="false" placeholder="e|-----0-----|&#10;B|---1---1---|&#10;G|-2-------2-|&#10;D|-----------|&#10;A|-----------|&#10;E|-----------|"></textarea>
+    <div id="pasteMsg" class="muted"></div>
+    <div class="btnrow" style="margin-top:8px"><button class="big" id="pasteGo" type="button">Load this tab</button></div>
+  </div>
+</div>
+
+<!-- Tuner -->
+<div class="sheet" id="sheetTuner" role="dialog" aria-modal="true" aria-labelledby="tunerH">
+  <div class="panel">
+    <div class="ph"><h2 id="tunerH">Tuner</h2><button class="tb" data-close type="button">Close</button></div>
+    <div class="field"><label>Tuning<select id="tuning"></select></label></div>
+    <div id="tunerNote">–</div>
+    <div id="tunerHz">Tap Start and pluck a string</div>
+    <div class="gauge"><i id="needle"></i></div>
+    <div class="gscale"><span>flat</span><span>in tune</span><span>sharp</span></div>
+    <div id="tunerSay"></div>
+    <div class="strings" id="strings"></div>
+    <p class="muted">Tap a string to hear its note. Tune each one until the bar sits in the green.</p>
+    <div class="btnrow"><button class="big" id="tunerGo" type="button">Start listening</button></div>
+    <p id="tunerMsg" class="muted"></p>
+  </div>
+</div>
+
+<!-- Settings -->
+<div class="sheet" id="sheetMore" role="dialog" aria-modal="true" aria-labelledby="moreH">
+  <div class="panel">
+    <div class="ph"><h2 id="moreH">Settings</h2><button class="tb" data-close type="button">Close</button></div>
+    <div class="field" id="trackField" hidden><label>Part to show<select id="track"></select></label></div>
+    <h3>Tab size</h3>
+    <div class="r2"><button class="step" id="zoomOut" type="button" aria-label="Smaller">−</button><input type="range" id="zoom" min="70" max="180" step="10" value="110" aria-label="Tab size"><button class="step" id="zoomIn" type="button" aria-label="Bigger">+</button><div id="zoomVal" style="width:4em;text-align:center">110%</div></div>
+    <h3>Listen mode</h3>
+    <label class="toggle"><input type="checkbox" id="forgiving" checked> Accept the right note in any octave</label>
+    <p class="muted">Leave this on while you get back into it. Turn it off to make sure you play the exact string and fret position's pitch.</p>
+    <label class="toggle"><input type="checkbox" id="waitPlay"> Play each note for me after I get it right</label>
+    <label class="toggle"><input type="checkbox" id="keepAwake" checked> Keep the screen on while practicing</label>
+    <h3>About listen mode</h3>
+    <p class="muted">Your phone hears one note at a time. For a chord, any of its notes counts. A quiet room and a guitar close to the phone work best.</p>
+  </div>
+</div>
+
+<script src="songs.js"></script>
+<script src="tabcore.js"></script>
+<script src="app.js"></script>
+<script type="module">const h=self.claude?.hot,$=i=>document.getElementById(i),v=e=>/checkbox|radio/.test(e.type)?e.checked:e.value,was={},t={},L=new Promise(r=>addEventListener('DOMContentLoaded',r)).then(()=>document.querySelectorAll('input,textarea,select').forEach(e=>{if(/^[cr]|-o/.test(e.type)||!/[^a-z](file|select-m.*|pass(wd|words?|code|phrase|port)?|pwd|[a-z]*(secret|token)|(api|private)[\W_]*keys?|cc(n.*)?|(credit|debit)?card(n.*)?|cv[vc]|security[\W_]*(code|num.*)|ssn|iban|pin(code)?|t?otp|(account|routing)[\W_]*n(um(ber)?|o)|one-time)[^a-z]/i.test(['',e.type,e.id,e.name,e.autocomplete,e.ariaLabel,e.placeholder,e.labels?.[0]?.textContent,''].join().replace(/[A-Z]+/g,c=>' '+c)))was[e.id]=v(e)}));let n=0;for(const x of['keydown','pointerdown'])addEventListener(x,e=>e.isTrusted&&(n=0),true);addEventListener('input',e=>{t[e.target.id]=1;h?.snapshot(()=>({_:Object.keys(t).filter(i=>i in was&&$(i)).map(i=>[i,was[i],v($(i))]),n:n+1}))},true);h?.ready(async d=>{await L;if((n=d.n|0)<9)d._?.forEach(([i,a,b])=>{const e=$(i),c=e&&v(e);if(e&&was[i]===a&&c!==b)if(b===!!b)e.click();else if(e.value=b,e.value!==b)e.value=c;else for(const x of['input','change'])e.dispatchEvent(new Event(x,{bubbles:true}))})})</script>
+</body>
+</html>
