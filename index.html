@@ -212,10 +212,17 @@ a{color:var(--cool)}
       <button class="big" id="btnOpenFile" type="button">Open a tab file</button>
       <button class="big alt" id="btnPaste" type="button">Paste a text tab</button>
     </div>
-    <input type="file" id="file" accept=".gp,.gp3,.gp4,.gp5,.gpx,.gp7,.xml,.musicxml,.mxl,.txt,.tab,.tex,.cap" hidden>
-    <p class="muted">Opens Guitar Pro (.gp, .gp3, .gp4, .gp5, .gpx), MusicXML and text tabs. Songs you open stay in this list on this device.</p>
+    <input type="file" id="file" accept=".gp,.gp3,.gp4,.gp5,.gpx,.gp7,.xml,.musicxml,.mxl,.txt,.tab,.tex,.cap,.json" multiple hidden>
+    <input type="file" id="backupFile" accept=".json,application/json" hidden>
+    <p class="muted">Opens Guitar Pro (.gp, .gp3, .gp4, .gp5, .gpx), MusicXML and text tabs. You can pick several files at once. Songs you open stay in this list on this device.</p>
     <div id="msg"></div>
     <div id="mineWrap" hidden><h3>Your songs</h3><div class="list" id="mine"></div></div>
+    <h3>Move your songs to another device</h3>
+    <p class="muted">Save backup puts all your added songs in one file. Open that file with Open backup on your other phone or computer. Your songs never go to GitHub or anywhere else.</p>
+    <div class="btnrow">
+      <button class="big alt" id="btnSaveBackup" type="button">Save backup</button>
+      <button class="big alt" id="btnOpenBackup" type="button">Open backup</button>
+    </div>
     <div id="starter"></div>
     <h3>Where to get tabs</h3>
     <p class="muted">Tab Buddy plays files you have the right to use. Good places to get them:</p>

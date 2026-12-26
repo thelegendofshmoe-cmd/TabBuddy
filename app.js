@@ -56,7 +56,7 @@
     if (!toastEl) {
       toastEl = document.createElement('div');
       toastEl.setAttribute('role', 'status');
-      toastEl.style.cssText = 'position:fixed;left:50%;transform:translateX(-50%);bottom:180px;z-index:2100;max-width:min(92vw,520px);background:var(--ink);color:var(--bg);padding:10px 14px;border-radius:12px;font-weight:700;font-size:15px;box-shadow:0 8px 24px rgba(0,0,0,.3);text-align:center';
+      toastEl.style.cssText = 'position:fixed;left:50%;transform:translateX(-50%);bottom:180px;z-index:2100;max-width:min(92vw,520px);background:var(--ink);color:var(--bg);padding:10px 14px;border-radius:12px;font-weight:700;font-size:15px;box-shadow:0 8px 24px rgba(0,0,0,.3);text-align:center;pointer-events:none';
       document.body.appendChild(toastEl);
     }
     toastEl.textContent = msg;
@@ -416,7 +416,130 @@
 
   $('btnSongs').addEventListener('click', () => { renderStats(); renderLibrary(); openSheet('sheetSongs'); });
   $('btnOpenFile').addEventListener('click', () => $('file').click());
-  $('file').addEventListener('change', e => { const f = e.target.files && e.target.files[0]; e.target.value = ''; openFile(f); });
+  $('file').addEventListener('change', e => { const fs = [...(e.target.files || [])]; e.target.value = ''; addFiles(fs); });
+  $('btnSaveBackup').addEventListener('click', saveBackup);
+  $('btnOpenBackup').addEventListener('click', () => $('backupFile').click());
+  $('backupFile').addEventListener('change', e => { const f = e.target.files && e.target.files[0]; e.target.value = ''; if (f) openBackup(f); });
+
+  // ---------- adding several files, and backups ----------
+  const isJson = f => /\.json$/i.test(f.name);
+
+  // Turns one picked file into a library record without showing it. Returns null if it isn't a tab.
+  async function fileToRecord(file) {
+    const name = file.name.replace(/\.[^.]+$/, '');
+    const ext = (file.name.match(/\.([^.]+)$/) || [, ''])[1].toLowerCase();
+    const buf = await file.arrayBuffer();
+    const id = 'f' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+    const base = { id, name, added: Date.now(), last: Date.now() };
+    if (['txt', 'tab', 'tex'].includes(ext)) {
+      const text = new TextDecoder().decode(buf);
+      if (/^\s*\\|\\title|\\tempo/.test(text)) return Object.assign(base, { kind: 'tex', data: text });
+      const r = T.textTabToAlphaTex(text, { title: name, tempo: 90 });
+      return r.bars ? Object.assign(base, { kind: 'tex', data: r.tex }) : null;
+    }
+    try {
+      const sc = window.alphaTab.importer.ScoreLoader.loadScoreFromBytes(new Uint8Array(buf), api.settings);
+      if (sc && sc.title) base.name = sc.title + (sc.artist ? ' – ' + sc.artist : '');
+    } catch (e) { return null; }
+    return Object.assign(base, { kind: 'file', data: buf });
+  }
+
+  async function addFiles(files) {
+    if (!files.length || !api) return;
+    $('msg').textContent = '';
+    if (files.length === 1 && isJson(files[0])) { openBackup(files[0]); return; }
+    if (files.length === 1) { openFile(files[0]); return; }
+    const recs = await db.all();
+    let added = 0, skipped = [], dupes = 0, last = null;
+    for (const f of files) {
+      if (isJson(f)) { await openBackup(f); continue; }
+      const rec = await fileToRecord(f);
+      if (!rec) { skipped.push(f.name); continue; }
+      const key = await songKey(rec);
+      if (await hasKey(recs, key)) { dupes++; continue; }
+      await db.put(rec); recs.push(rec); added++; last = rec;
+    }
+    renderMine();
+    let m = 'Added ' + added + ' song' + (added === 1 ? '' : 's') + '.';
+    if (dupes) m += ' ' + dupes + ' were already in your list.';
+    if (skipped.length) m += ' Couldn\'t open: ' + skipped.join(', ') + '.';
+    $('msg').textContent = skipped.length ? m : '';
+    toast(m, 4000);
+    if (last) openSaved(last);
+  }
+
+  // A fingerprint of a song's contents, so the same tab isn't added twice.
+  async function songKey(rec) {
+    const bytes = rec.kind === 'file' ? new Uint8Array(rec.data) : new TextEncoder().encode(rec.data);
+    let h = 2166136261;
+    for (let i = 0; i < bytes.length; i++) { h ^= bytes[i]; h = Math.imul(h, 16777619); }
+    return rec.kind + ':' + bytes.length + ':' + (h >>> 0).toString(16);
+  }
+  async function hasKey(recs, key) {
+    for (const r of recs) if (await songKey(r) === key) return true;
+    return false;
+  }
+
+  function toBase64(buf) {
+    const u = new Uint8Array(buf);
+    let s = '';
+    for (let i = 0; i < u.length; i += 0x8000) s += String.fromCharCode.apply(null, u.subarray(i, i + 0x8000));
+    return btoa(s);
+  }
+  function fromBase64(b64) {
+    const s = atob(b64);
+    const u = new Uint8Array(s.length);
+    for (let i = 0; i < s.length; i++) u[i] = s.charCodeAt(i);
+    return u.buffer;
+  }
+
+  async function saveBackup() {
+    const recs = await db.all();
+    if (!recs.length) { toast('There are no added songs to back up yet. Open a tab file first.', 4000); return; }
+    const out = {
+      app: 'Tab Buddy', format: 1, saved: new Date().toISOString(),
+      songs: recs.map(r => ({ id: r.id, name: r.name, kind: r.kind, added: r.added, last: r.last, data: r.kind === 'file' ? toBase64(r.data) : r.data }))
+    };
+    const blob = new Blob([JSON.stringify(out)], { type: 'application/json' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = 'tab-buddy-backup-' + dayKey(new Date()) + '.json';
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 10000);
+    toast('Saved a backup of ' + recs.length + ' song' + (recs.length === 1 ? '' : 's') + ' to your Downloads. If nothing downloaded, open Tab Buddy from its GitHub Pages link.', 6000);
+  }
+
+  async function openBackup(file) {
+    let data;
+    try { data = JSON.parse(await file.text()); } catch (e) { data = null; }
+    if (!data || data.app !== 'Tab Buddy' || !Array.isArray(data.songs)) {
+      $('msg').textContent = 'That file isn\'t a Tab Buddy backup.';
+      toast('That file isn\'t a Tab Buddy backup.', 4000);
+      return;
+    }
+    const recs = await db.all();
+    let added = 0, dupes = 0, bad = 0;
+    for (const s of data.songs) {
+      if (!s || (s.kind !== 'file' && s.kind !== 'tex') || typeof s.data !== 'string') { bad++; continue; }
+      let rec;
+      try {
+        rec = { id: String(s.id || ('b' + Date.now().toString(36) + added)), name: String(s.name || 'Untitled').slice(0, 200), kind: s.kind,
+          added: Number(s.added) || Date.now(), last: Number(s.last) || Date.now(), data: s.kind === 'file' ? fromBase64(s.data) : s.data };
+      } catch (e) { bad++; continue; }
+      const key = await songKey(rec);
+      if (await hasKey(recs, key)) { dupes++; continue; }
+      if (recs.some(r => r.id === rec.id)) rec.id += '-' + Date.now().toString(36);
+      await db.put(rec); recs.push(rec); added++;
+    }
+    renderMine();
+    let m = 'Added ' + added + ' song' + (added === 1 ? '' : 's') + ' from the backup.';
+    if (dupes) m += ' ' + dupes + ' were already here.';
+    if (bad) m += ' ' + bad + ' couldn\'t be read.';
+    $('msg').textContent = '';
+    toast(m, 5000);
+  }
   $('btnPaste').addEventListener('click', () => { closeSheet('sheetSongs'); openSheet('sheetPaste'); });
   $('pasteGo').addEventListener('click', () => {
     const text = $('pasteText').value;
