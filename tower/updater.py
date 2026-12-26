@@ -141,7 +141,7 @@ class Updater:
                     with open(new, "rb") as a, open(cur, "rb") as b:
                         if a.read() == b.read():
                             continue
-                if rel.endswith(RUNNING_FILES):
+                if rel.endswith(RUNNING_FILES) and os.path.isfile(cur):
                     bat_changed = True
                     continue
                 if os.path.isfile(cur):
