@@ -1,0 +1,5 @@
+songs/
+.updates/
+__pycache__/
+*.pyc
+tower-address.txt

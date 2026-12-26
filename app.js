@@ -167,6 +167,7 @@
   let api = null, score = null, trackIdx = 0, playing = false, playerReady = false, rendered = false;
   let currentSong = null; // {kind:'starter'|'saved', id}
   let pendingSave = null;
+  let tower = null; // set when Tab Buddy is opened from the tower: {songs:[...]}
 
   function loadScript(src) {
     return new Promise((res, rej) => {
@@ -179,6 +180,8 @@
   }
 
   async function boot() {
+    tower = await detectTower();
+    if (tower) { await refreshTower(); document.body.classList.add('on-tower'); }
     renderLibrary();
     renderStats();
     setupTuner();
@@ -241,6 +244,9 @@
 
     // Open the last song, or a friendly first one.
     const last = prefs.last;
+    if (tower && last && last.kind === 'tower' && tower.songs.some(x => x.file === last.id)) {
+      if (await openTower(last.id)) return;
+    }
     if (last && last.kind === 'saved') {
       const rec = await db.get(last.id);
       if (rec) { openSaved(rec); return; }
@@ -335,6 +341,7 @@
 
   async function openFile(file) {
     if (!file || !api) return;
+    if (tower) { towerAddFiles([file]); return; }
     $('msg').textContent = '';
     const name = file.name.replace(/\.[^.]+$/, '');
     const ext = (file.name.match(/\.([^.]+)$/) || [, ''])[1].toLowerCase();
@@ -353,7 +360,7 @@
       api.tex(r.tex);
       return;
     }
-    pendingSave = { id, name, kind: 'file', data: buf.slice(0), added: Date.now(), last: Date.now() };
+    pendingSave = { id, name, ext, kind: 'file', data: buf.slice(0), added: Date.now(), last: Date.now() };
     const ok = api.load(new Uint8Array(buf));
     if (ok === false) { pendingSave = null; $('msg').textContent = 'That file type isn\'t one Tab Buddy can open.'; }
   }
@@ -397,12 +404,15 @@
       }
       wrap.append(h, list);
     }
+    renderTower();
     renderMine();
   }
 
   async function renderMine() {
     const recs = (await db.all()).sort((a, b) => (b.last || 0) - (a.last || 0));
     $('mineWrap').hidden = !recs.length;
+    $('mineH').textContent = tower ? 'On this device only' : 'Your songs';
+    $('btnSendTower').hidden = !tower || !recs.length;
     $('mine').replaceChildren(...recs.map(r => {
       const cur = currentSong && currentSong.kind === 'saved' && currentSong.id === r.id;
       const kind = r.kind === 'tex' ? 'Text tab' : 'Tab file';
@@ -414,7 +424,8 @@
 
   function highlightCurrent() { renderLibrary(); }
 
-  $('btnSongs').addEventListener('click', () => { renderStats(); renderLibrary(); openSheet('sheetSongs'); });
+  $('btnSongs').addEventListener('click', async () => { renderStats(); renderLibrary(); openSheet('sheetSongs'); if (tower) { await refreshTower(); renderLibrary(); } });
+  $('btnSendTower').addEventListener('click', sendLocalToTower);
   $('btnOpenFile').addEventListener('click', () => $('file').click());
   $('file').addEventListener('change', e => { const fs = [...(e.target.files || [])]; e.target.value = ''; addFiles(fs); });
   $('btnSaveBackup').addEventListener('click', saveBackup);
@@ -441,12 +452,13 @@
       const sc = window.alphaTab.importer.ScoreLoader.loadScoreFromBytes(new Uint8Array(buf), api.settings);
       if (sc && sc.title) base.name = sc.title + (sc.artist ? ' – ' + sc.artist : '');
     } catch (e) { return null; }
-    return Object.assign(base, { kind: 'file', data: buf });
+    return Object.assign(base, { kind: 'file', ext, data: buf });
   }
 
   async function addFiles(files) {
     if (!files.length || !api) return;
     $('msg').textContent = '';
+    if (tower && !(files.length === 1 && isJson(files[0]))) { towerAddFiles(files); return; }
     if (files.length === 1 && isJson(files[0])) { openBackup(files[0]); return; }
     if (files.length === 1) { openFile(files[0]); return; }
     const recs = await db.all();
@@ -498,7 +510,7 @@
     if (!recs.length) { toast('There are no added songs to back up yet. Open a tab file first.', 4000); return; }
     const out = {
       app: 'Tab Buddy', format: 1, saved: new Date().toISOString(),
-      songs: recs.map(r => ({ id: r.id, name: r.name, kind: r.kind, added: r.added, last: r.last, data: r.kind === 'file' ? toBase64(r.data) : r.data }))
+      songs: recs.map(r => ({ id: r.id, name: r.name, kind: r.kind, ext: r.ext, added: r.added, last: r.last, data: r.kind === 'file' ? toBase64(r.data) : r.data }))
     };
     const blob = new Blob([JSON.stringify(out)], { type: 'application/json' });
     const a = document.createElement('a');
@@ -519,6 +531,14 @@
       toast('That file isn\'t a Tab Buddy backup.', 4000);
       return;
     }
+    if (tower) {
+      const items = [];
+      for (const x of data.songs) {
+        try { if (x && (x.kind === 'file' || x.kind === 'tex') && typeof x.data === 'string') items.push(recToUpload({ name: x.name, kind: x.kind, ext: x.ext, data: x.kind === 'file' ? fromBase64(x.data) : x.data })); } catch (e) { /* skip unreadable */ }
+      }
+      towerAddData(items, false);
+      return;
+    }
     const recs = await db.all();
     let added = 0, dupes = 0, bad = 0;
     for (const s of data.songs) {
@@ -527,6 +547,7 @@
       try {
         rec = { id: String(s.id || ('b' + Date.now().toString(36) + added)), name: String(s.name || 'Untitled').slice(0, 200), kind: s.kind,
           added: Number(s.added) || Date.now(), last: Number(s.last) || Date.now(), data: s.kind === 'file' ? fromBase64(s.data) : s.data };
+        if (typeof s.ext === 'string' && /^[a-z0-9]{1,8}$/.test(s.ext)) rec.ext = s.ext;
       } catch (e) { bad++; continue; }
       const key = await songKey(rec);
       if (await hasKey(recs, key)) { dupes++; continue; }
@@ -547,9 +568,163 @@
     const r = T.textTabToAlphaTex(text, { title, tempo: Number($('pasteTempo').value) || 90 });
     if (!r.bars) { $('pasteMsg').textContent = r.warnings[0] || 'No tab found.'; return; }
     $('pasteMsg').textContent = 'Found ' + r.bars + ' bars on ' + r.strings + ' strings.' + (r.warnings.length ? ' ' + r.warnings.join(' ') : '');
+    if (tower) { towerAddData([{ name: title + '.tex', data: new TextEncoder().encode(r.tex) }], true); return; }
     pendingSave = { id: 'p' + Date.now().toString(36), name: title, kind: 'tex', data: r.tex, added: Date.now(), last: Date.now() };
     if (api) api.tex(r.tex);
   });
+
+  // ---------- the tower's shared song library ----------
+  async function detectTower() {
+    if (!/^https?:$/.test(location.protocol)) return null;
+    try {
+      const r = await fetch('api/info', { cache: 'no-store' });
+      if (!r.ok) return null;
+      const j = await r.json();
+      return j && j.tower === true ? { songs: [] } : null;
+    } catch (e) { return null; }
+  }
+
+  async function refreshTower() {
+    if (!tower) return;
+    try {
+      const r = await fetch('api/songs', { cache: 'no-store' });
+      const j = await r.json();
+      tower.songs = Array.isArray(j.songs) ? j.songs : [];
+      tower.error = '';
+    } catch (e) { tower.error = 'The tower didn\'t answer. Check that Tab Buddy is running there and Tailscale is on.'; }
+  }
+
+  const SONG_EXT = /\.(gp|gp3|gp4|gp5|gpx|gp7|xml|musicxml|mxl|txt|tab|tex|cap)$/i;
+
+  // Guesses a Guitar Pro or MusicXML file's type from its first bytes (for songs saved without one).
+  function sniffExt(buf) {
+    const u = new Uint8Array(buf, 0, Math.min(64, buf.byteLength));
+    const head = String.fromCharCode.apply(null, u);
+    const m = head.match(/FICHIER GUITAR PRO v(\d)/);
+    if (m) return 'gp' + m[1];
+    if (head.startsWith('PK')) return 'gp';
+    if (head.startsWith('BCF')) return 'gpx';
+    if (/<\?xml|<score-partwise|<score-timewise/.test(head)) return 'xml';
+    return 'gp';
+  }
+
+  function safeFileStem(name) {
+    return String(name || 'song').replace(/[\\/:*?"<>|]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 110) || 'song';
+  }
+
+  // A saved song as {name, data} ready to send to the tower.
+  function recToUpload(rec) {
+    if (rec.kind === 'tex') return { name: safeFileStem(rec.name) + '.tex', data: new TextEncoder().encode(rec.data) };
+    const ext = rec.ext && SONG_EXT.test('.' + rec.ext) ? rec.ext : sniffExt(rec.data);
+    return { name: safeFileStem(rec.name) + '.' + ext, data: rec.data };
+  }
+
+  async function towerUpload(name, data) {
+    const r = await fetch('api/songs?name=' + encodeURIComponent(name), {
+      method: 'POST', body: data, headers: { 'Content-Type': 'application/octet-stream' }
+    });
+    let j = {};
+    try { j = await r.json(); } catch (e) { /* not JSON */ }
+    if (!r.ok) throw new Error(j.error || 'The tower didn\'t take ' + name + '.');
+    return j;
+  }
+
+  // Sends songs to the tower. items: [{name, data}]. openLast opens the last one afterwards.
+  async function towerAddData(items, openLast) {
+    if (!items.length) return;
+    $('msg').textContent = '';
+    toast('Sending ' + items.length + ' song' + (items.length === 1 ? '' : 's') + ' to the tower…');
+    let added = 0, had = 0, lastFile = null;
+    const failed = [];
+    for (const it of items) {
+      try {
+        const j = await towerUpload(it.name, it.data);
+        if (j.added) added++; else had++;
+        lastFile = j.file;
+      } catch (e) { failed.push(e.message); }
+    }
+    await refreshTower();
+    renderLibrary();
+    let m = 'Added ' + added + ' song' + (added === 1 ? '' : 's') + ' to the tower.';
+    if (had) m += ' ' + had + ' ' + (had === 1 ? 'was' : 'were') + ' already there.';
+    if (failed.length) { m += ' ' + failed.join(' '); $('msg').textContent = m; }
+    toast(m, 5000);
+    if (openLast && lastFile) {
+      closeSheet('sheetSongs');
+      closeSheet('sheetPaste');
+      openTower(lastFile);
+    }
+  }
+
+  async function towerAddFiles(files) {
+    const items = [], bad = [];
+    for (const f of files) {
+      if (isJson(f)) { await openBackup(f); continue; }
+      if (!SONG_EXT.test(f.name)) { bad.push(f.name); continue; }
+      items.push({ name: f.name, data: await f.arrayBuffer() });
+    }
+    if (bad.length) $('msg').textContent = 'Not a tab file: ' + bad.join(', ');
+    towerAddData(items, true);
+  }
+
+  async function openTower(file) {
+    if (!api) return false;
+    let buf;
+    try {
+      const r = await fetch('api/songs/' + encodeURIComponent(file), { cache: 'no-store' });
+      if (!r.ok) throw new Error();
+      buf = await r.arrayBuffer();
+    } catch (e) {
+      toast('Couldn\'t get that song from the tower.', 4000);
+      return false;
+    }
+    pendingSave = null;
+    currentSong = { kind: 'tower', id: file };
+    prefs.last = currentSong; savePrefs();
+    $('viewport').scrollTop = 0;
+    const ext = (file.match(/\.([^.]+)$/) || [, ''])[1].toLowerCase();
+    const stem = file.replace(/\.[^.]+$/, '');
+    if (ext === 'tex') api.tex(new TextDecoder().decode(buf));
+    else if (ext === 'txt' || ext === 'tab') {
+      const text = new TextDecoder().decode(buf);
+      if (/^\s*\\|\\title|\\tempo/.test(text)) api.tex(text);
+      else {
+        const r = T.textTabToAlphaTex(text, { title: stem, tempo: 90 });
+        if (!r.bars) { toast('No tab found in ' + file + '.', 4000); return false; }
+        api.tex(r.tex);
+      }
+    } else api.load(new Uint8Array(buf));
+    highlightCurrent();
+    return true;
+  }
+
+  function renderTower() {
+    const wrap = $('towerWrap');
+    wrap.hidden = !tower;
+    if (!tower) return;
+    $('towerNote').textContent = tower.error || (tower.songs.length
+      ? tower.songs.length + ' song' + (tower.songs.length === 1 ? '' : 's') + ' everyone can play. Songs you add here go to the tower.'
+      : 'No songs on the tower yet. Songs you add here go to the tower, and so do files dropped in its songs folder.');
+    $('towerList').replaceChildren(...tower.songs.map(sg => {
+      const cur = currentSong && currentSong.kind === 'tower' && currentSong.id === sg.file;
+      const kind = /^(txt|tab)$/.test(sg.type) ? 'Text tab' : sg.type === 'tex' ? 'Pasted tab' : /xml/.test(sg.type) ? 'MusicXML' : 'Guitar Pro';
+      return songItem(sg.name, kind + ' · added ' + new Date(sg.modified).toLocaleDateString(), cur,
+        () => { closeSheet('sheetSongs'); openTower(sg.file); },
+        async () => {
+          try {
+            const r = await fetch('api/songs/' + encodeURIComponent(sg.file), { method: 'DELETE' });
+            if (!r.ok) throw new Error();
+            toast('Removed ' + sg.name + '. It\'s kept in the tower\'s songs\\removed folder.', 4000);
+          } catch (e) { toast('Couldn\'t remove that song.', 3000); }
+          await refreshTower(); renderLibrary();
+        });
+    }));
+  }
+
+  async function sendLocalToTower() {
+    const recs = await db.all();
+    towerAddData(recs.map(recToUpload), false);
+  }
 
   // ---------- transport ----------
   function updatePlayButton() {

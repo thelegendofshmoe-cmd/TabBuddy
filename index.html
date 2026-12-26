@@ -216,7 +216,9 @@ a{color:var(--cool)}
     <input type="file" id="backupFile" accept=".json,application/json" hidden>
     <p class="muted">Opens Guitar Pro (.gp, .gp3, .gp4, .gp5, .gpx), MusicXML and text tabs. You can pick several files at once. Songs you open stay in this list on this device.</p>
     <div id="msg"></div>
-    <div id="mineWrap" hidden><h3>Your songs</h3><div class="list" id="mine"></div></div>
+    <div id="towerWrap" hidden><h3>Tower songs</h3><p class="muted" id="towerNote"></p><div class="list" id="towerList"></div></div>
+    <div id="mineWrap" hidden><h3 id="mineH">Your songs</h3><div class="list" id="mine"></div>
+      <div class="btnrow" style="margin-top:8px"><button class="big alt" id="btnSendTower" type="button" hidden>Send these to the tower</button></div></div>
     <h3>Move your songs to another device</h3>
     <p class="muted">Save backup puts all your added songs in one file. Open that file with Open backup on your other phone or computer. Your songs never go to GitHub or anywhere else.</p>
     <div class="btnrow">
