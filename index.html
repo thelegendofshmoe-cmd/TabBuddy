@@ -6,6 +6,9 @@
 <meta name="claude:search" content="A guitar tab player for practicing songs. Pick a song or load a Guitar Pro, MusicXML or text tab file, and the tab scrolls with a play cursor, plays the sound, slows down and loops sections. Listen mode hears you through the microphone and waits for the right note before moving on, like a falling-notes trainer, and there is a built-in guitar tuner. Dark rosewood look with a white tab sheet.">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="theme-color" content="#1b1211">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" type="image/png" href="icons/icon-192.png">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@75..125,400..800&display=swap" rel="stylesheet">
@@ -139,6 +142,24 @@ a{color:var(--cool)}
 .strings button.done{background:var(--good);color:#fff;border-color:var(--good)}
 .strings button.done small{color:#fff}
 @media (max-width:520px){.brand{display:none}#songTitle{color:var(--ink)}}
+#micFab{display:none}
+/* Phone turned sideways: only the tab, the note to play, and one listen button */
+@media (orientation:landscape) and (max-height:540px) and (pointer:coarse){
+  header,#dock{display:none}
+  #micFab{display:flex;position:fixed;right:calc(12px + env(safe-area-inset-right));bottom:calc(12px + env(safe-area-inset-bottom));z-index:1200;width:76px;height:76px;border-radius:50%;background:var(--hot);color:var(--hot-ink);font-weight:800;font-size:14px;line-height:1.1;align-items:center;justify-content:center;flex-direction:column;box-shadow:0 6px 18px rgba(0,0,0,.35)}
+  #micFab svg{width:26px;height:26px;fill:currentColor;margin-bottom:2px}
+  #micFab[aria-pressed=true]{background:var(--cool);color:#fff}
+  #wait{left:auto;right:100px;top:6px;padding:6px 10px;border-radius:12px;max-width:min(560px,70vw)}
+  #wait .row{gap:10px}
+  #wait .lbl,#wait .row2{display:none}
+  #waitNote{font-size:22px;display:inline}
+  #waitWhere{display:inline;font-size:14px;margin-left:8px}
+  #heard{min-width:56px;padding:2px 6px}
+  #heard b{font-size:20px}
+  #heard span{font-size:11px}
+  #viewport{padding-right:96px}
+  :root{--toast-bottom:16px}
+}
 @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
 @media (min-width:900px){.panel{border-radius:20px;margin-bottom:24px}}
 </style>
@@ -180,6 +201,8 @@ a{color:var(--cool)}
     </div>
   </div>
 </main>
+
+<button id="micFab" type="button" aria-pressed="false" aria-label="Start listening"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15a3 3 0 0 0 3-3V6a3 3 0 0 0-6 0v6a3 3 0 0 0 3 3zm5-3a5 5 0 0 1-10 0H5a7 7 0 0 0 6 6.9V21h2v-2.1A7 7 0 0 0 19 12z"/></svg><span id="micFabText">Listen</span></button>
 
 <div id="dock">
   <div class="r1">
@@ -273,6 +296,11 @@ a{color:var(--cool)}
   <div class="panel">
     <div class="ph"><h2 id="moreH">Settings</h2><button class="tb" data-close type="button">Close</button></div>
     <div class="field" id="trackField" hidden><label>Part to show<select id="track"></select></label></div>
+    <div id="installWrap" hidden>
+      <h3>Install as an app</h3>
+      <p class="muted">Puts Tab Buddy on your home screen with its own icon, full screen with no browser bars.</p>
+      <div class="btnrow"><button class="big" id="btnInstall" type="button">Install Tab Buddy</button></div>
+    </div>
     <h3>Tab size</h3>
     <div class="r2"><button class="step" id="zoomOut" type="button" aria-label="Smaller">−</button><input type="range" id="zoom" min="70" max="180" step="10" value="110" aria-label="Tab size"><button class="step" id="zoomIn" type="button" aria-label="Bigger">+</button><div id="zoomVal" style="width:4em;text-align:center">110%</div></div>
     <h3>Listen mode</h3>
@@ -280,6 +308,8 @@ a{color:var(--cool)}
     <p class="muted">Leave this on while you get back into it. Turn it off to make sure you play the exact string and fret position's pitch.</p>
     <label class="toggle"><input type="checkbox" id="waitPlay"> Play each note for me after I get it right</label>
     <label class="toggle"><input type="checkbox" id="keepAwake" checked> Keep the screen on while practicing</label>
+    <h3>Turn your phone sideways</h3>
+    <p class="muted">Sideways, Tab Buddy shows only the tab, the note to play and one Listen button, so the most tab fits on screen.</p>
     <h3>About listen mode</h3>
     <p class="muted">Your phone hears one note at a time. For a chord, any of its notes counts. A quiet room and a guitar close to the phone work best.</p>
   </div>

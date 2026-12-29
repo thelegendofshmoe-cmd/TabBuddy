@@ -56,7 +56,8 @@
     if (!toastEl) {
       toastEl = document.createElement('div');
       toastEl.setAttribute('role', 'status');
-      toastEl.style.cssText = 'position:fixed;left:50%;transform:translateX(-50%);bottom:180px;z-index:2100;max-width:min(92vw,520px);background:var(--ink);color:var(--bg);padding:10px 14px;border-radius:12px;font-weight:700;font-size:15px;box-shadow:0 8px 24px rgba(0,0,0,.3);text-align:center;pointer-events:none';
+      toastEl.className = 'toast';
+      toastEl.style.cssText = 'position:fixed;left:50%;transform:translateX(-50%);bottom:var(--toast-bottom,180px);z-index:2100;max-width:min(92vw,520px);background:var(--ink);color:var(--bg);padding:10px 14px;border-radius:12px;font-weight:700;font-size:15px;box-shadow:0 8px 24px rgba(0,0,0,.3);text-align:center;pointer-events:none';
       document.body.appendChild(toastEl);
     }
     toastEl.textContent = msg;
@@ -903,10 +904,12 @@
     if (!api || !score) return;
     if (playing) api.pause();
     $('btnWait').setAttribute('aria-pressed', 'true');
+    setMicFab(true);
     $('waitSmall').textContent = 'starting mic…';
     const ok = await Mic.start();
     if (!ok) {
       $('btnWait').setAttribute('aria-pressed', 'false');
+      setMicFab(false);
       $('waitSmall').textContent = 'waits for you';
       toast(Mic.error, 7000);
       return;
@@ -931,11 +934,29 @@
     $('viewport').classList.remove('waiting');
     placeMarks(null);
     $('btnWait').setAttribute('aria-pressed', 'false');
+    setMicFab(false);
     $('waitSmall').textContent = 'waits for you';
     keepAwake(playing);
   }
 
   $('btnWait').addEventListener('click', () => { if (W.on) stopWait(); else startWait(); });
+  $('micFab').addEventListener('click', () => { if (W.on) stopWait(); else startWait(); });
+  function setMicFab(on) {
+    $('micFab').setAttribute('aria-pressed', String(on));
+    $('micFab').setAttribute('aria-label', on ? 'Stop listening' : 'Start listening');
+    $('micFabText').textContent = on ? 'Stop' : 'Listen';
+  }
+  // Turning the phone changes the banner's height and redraws the tab: keep the note in view.
+  let turnTimer = 0;
+  addEventListener('resize', () => {
+    clearTimeout(turnTimer);
+    turnTimer = setTimeout(() => {
+      if (!W.on) return;
+      $('viewport').style.setProperty('--padh', ($('wait').offsetHeight + 24) + 'px');
+      const s = W.steps[W.i];
+      if (s) { placeMarks(s); scrollToBeat(s.beat, true); }
+    }, 250);
+  });
 
   function setStep(i) {
     const prev = W.steps[W.i];
@@ -1191,6 +1212,25 @@
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'visible' && (playing || W.on)) keepAwake(true);
   });
+
+  // ---------- install as an app ----------
+  let installPrompt = null;
+  addEventListener('beforeinstallprompt', e => {
+    e.preventDefault();
+    installPrompt = e;
+    $('installWrap').hidden = false;
+  });
+  addEventListener('appinstalled', () => { installPrompt = null; $('installWrap').hidden = true; toast('Tab Buddy is on your home screen now.', 4000); });
+  $('btnInstall').addEventListener('click', async () => {
+    if (!installPrompt) return;
+    installPrompt.prompt();
+    try { await installPrompt.userChoice; } catch (e) { /* closed */ }
+    installPrompt = null;
+    $('installWrap').hidden = true;
+  });
+  if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) {
+    navigator.serviceWorker.register('sw.js').catch(() => { /* still works without it */ });
+  }
 
   boot();
 }

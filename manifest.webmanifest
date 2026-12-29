@@ -1,0 +1,17 @@
+{
+  "name": "Tab Buddy",
+  "short_name": "Tab Buddy",
+  "description": "Guitar tab player with slow-down, looping, a tuner and a listen mode that waits for your note.",
+  "id": "./",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#1b1211",
+  "theme_color": "#1b1211",
+  "icons": [
+    { "src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "icons/icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}

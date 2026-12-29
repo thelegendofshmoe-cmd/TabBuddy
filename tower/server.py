@@ -30,11 +30,14 @@ RESTART_CODE = 3
 SONG_EXTS = {".gp", ".gp3", ".gp4", ".gp5", ".gpx", ".gp7", ".xml", ".musicxml", ".mxl", ".txt", ".tab", ".tex", ".cap"}
 MAX_SONG_BYTES = 25 * 1024 * 1024
 # Only these app files are served. Nothing else in the folder (tower code, .updates, songs by path) is.
-APP_FILES = {"index.html", "app.js", "tabcore.js", "songs.js", "soundfont/sonivox.sf3", "README.md"}
+APP_FILES = {"index.html", "app.js", "tabcore.js", "songs.js", "soundfont/sonivox.sf3", "README.md",
+             "manifest.webmanifest", "sw.js", "icons/icon-192.png", "icons/icon-512.png",
+             "icons/icon-maskable-512.png", "icons/apple-touch-icon.png"}
 REMOVED = "removed"                                 # removed songs are moved here, not deleted
 
 mimetypes.add_type("text/javascript", ".js")
 mimetypes.add_type("application/octet-stream", ".sf3")
+mimetypes.add_type("application/manifest+json", ".webmanifest")
 
 
 def clean_name(name):
